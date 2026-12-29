@@ -215,17 +215,17 @@ int main(int argc, char** argv)
     // targets: the scene (which is also the HUD-less picture), the HUD alone, the finished picture, depth, motion
     ComPtr<ID3D12Resource> scene, ui, final, depth, motion; const float sky[4] = { 0.35f, 0.5f, 0.7f, 1 }, zero[4] = { 0, 0, 0, 0 };
     D3D12_CLEAR_VALUE cs = {}; cs.Format = DXGI_FORMAT_R8G8B8A8_UNORM; memcpy(cs.Color, sky, sizeof sky); D3D12_CLEAR_VALUE cz = {}; cz.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-    D3D12_CLEAR_VALUE cm = {}; cm.Format = DXGI_FORMAT_R16G16_FLOAT; D3D12_CLEAR_VALUE cd = {}; cd.Format = DXGI_FORMAT_D32_FLOAT; cd.DepthStencil.Depth = 1;
+    D3D12_CLEAR_VALUE cm = {}; cm.Format = DXGI_FORMAT_R16G16_FLOAT; D3D12_CLEAR_VALUE cd = {}; cd.Format = DXGI_FORMAT_D24_UNORM_S8_UINT; cd.DepthStencil.Depth = 1;
     CHECK(Texture(W, H, DXGI_FORMAT_R8G8B8A8_UNORM, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, &cs, scene), "scene target");
     CHECK(Texture(W, H, DXGI_FORMAT_R8G8B8A8_UNORM, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, &cz, ui), "ui target");
     CHECK(Texture(W, H, DXGI_FORMAT_R8G8B8A8_UNORM, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, &cs, final), "final target");
     CHECK(Texture(W, H, DXGI_FORMAT_R16G16_FLOAT, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, &cm, motion), "motion target");
-    CHECK(Texture(W, H, DXGI_FORMAT_R32_TYPELESS, D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL, &cd, depth), "depth target");
+    CHECK(Texture(W, H, DXGI_FORMAT_R24G8_TYPELESS, D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL, &cd, depth), "depth target");
     ComPtr<ID3D12DescriptorHeap> rtvHeap, dsvHeap; D3D12_DESCRIPTOR_HEAP_DESC hd = {}; hd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV; hd.NumDescriptors = 4; g_dev->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&rtvHeap));
     hd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_DSV; hd.NumDescriptors = 1; g_dev->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&dsvHeap));
     UINT rtvStep = g_dev->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV); D3D12_CPU_DESCRIPTOR_HANDLE rtv[4]; for (int i = 0; i < 4; ++i) { rtv[i] = rtvHeap->GetCPUDescriptorHandleForHeapStart(); rtv[i].ptr += (SIZE_T)i * rtvStep; }
     g_dev->CreateRenderTargetView(scene.Get(), nullptr, rtv[0]); g_dev->CreateRenderTargetView(motion.Get(), nullptr, rtv[1]); g_dev->CreateRenderTargetView(ui.Get(), nullptr, rtv[2]); g_dev->CreateRenderTargetView(final.Get(), nullptr, rtv[3]);
-    D3D12_DEPTH_STENCIL_VIEW_DESC dv = {}; dv.Format = DXGI_FORMAT_D32_FLOAT; dv.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2D; D3D12_CPU_DESCRIPTOR_HANDLE dsv = dsvHeap->GetCPUDescriptorHandleForHeapStart(); g_dev->CreateDepthStencilView(depth.Get(), &dv, dsv);
+    D3D12_DEPTH_STENCIL_VIEW_DESC dv = {}; dv.Format = DXGI_FORMAT_D24_UNORM_S8_UINT; dv.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2D; D3D12_CPU_DESCRIPTOR_HANDLE dsv = dsvHeap->GetCPUDescriptorHandleForHeapStart(); g_dev->CreateDepthStencilView(depth.Get(), &dv, dsv);
 
     // shaders and pipelines
     ComPtr<ID3DBlob> sceneVs, scenePs, uiVs, uiPs, err;
@@ -239,7 +239,7 @@ int main(int argc, char** argv)
     D3D12_GRAPHICS_PIPELINE_STATE_DESC pd = {}; pd.pRootSignature = root.Get(); pd.VS = { sceneVs->GetBufferPointer(), sceneVs->GetBufferSize() }; pd.PS = { scenePs->GetBufferPointer(), scenePs->GetBufferSize() };
     pd.BlendState.RenderTarget[0].RenderTargetWriteMask = 15; pd.BlendState.RenderTarget[1].RenderTargetWriteMask = 15; pd.SampleMask = ~0u; pd.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID; pd.RasterizerState.CullMode = D3D12_CULL_MODE_NONE; pd.RasterizerState.DepthClipEnable = TRUE;
     pd.DepthStencilState.DepthEnable = TRUE; pd.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ALL; pd.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_LESS_EQUAL; pd.InputLayout = { sceneIn, 2 };
-    pd.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE; pd.NumRenderTargets = 2; pd.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM; pd.RTVFormats[1] = DXGI_FORMAT_R16G16_FLOAT; pd.DSVFormat = DXGI_FORMAT_D32_FLOAT; pd.SampleDesc.Count = 1;
+    pd.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE; pd.NumRenderTargets = 2; pd.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM; pd.RTVFormats[1] = DXGI_FORMAT_R16G16_FLOAT; pd.DSVFormat = DXGI_FORMAT_D24_UNORM_S8_UINT; pd.SampleDesc.Count = 1;
     ComPtr<ID3D12PipelineState> scenePso, uiPso; CHECK(g_dev->CreateGraphicsPipelineState(&pd, IID_PPV_ARGS(&scenePso)), "scene pipeline");
     pd.VS = { uiVs->GetBufferPointer(), uiVs->GetBufferSize() }; pd.PS = { uiPs->GetBufferPointer(), uiPs->GetBufferSize() }; pd.InputLayout = { uiIn, 2 }; pd.DepthStencilState.DepthEnable = FALSE; pd.NumRenderTargets = 1; pd.RTVFormats[1] = DXGI_FORMAT_UNKNOWN; pd.DSVFormat = DXGI_FORMAT_UNKNOWN;
     auto& bt = pd.BlendState.RenderTarget[0]; bt.BlendEnable = TRUE; bt.SrcBlend = D3D12_BLEND_ONE; bt.DestBlend = D3D12_BLEND_INV_SRC_ALPHA; bt.BlendOp = D3D12_BLEND_OP_ADD; bt.SrcBlendAlpha = D3D12_BLEND_ONE; bt.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA; bt.BlendOpAlpha = D3D12_BLEND_OP_ADD;
