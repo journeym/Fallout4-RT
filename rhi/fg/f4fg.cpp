@@ -67,6 +67,14 @@ void Log(const char* format, ...)
     if (!s.d.log) return;
     char line[1024]; va_list a; va_start(a, format); vsnprintf(line, sizeof line, format, a); va_end(a); s.d.log(line);
 }
+void LogResource(const char* name, ID3D12Resource* resource)
+{
+    if (!resource) { Log("fg: input %s: null", name); return; }
+    const D3D12_RESOURCE_DESC d = resource->GetDesc();
+    Log("fg: input %s: %llu x %u, dimension %d, format %d, array/depth %u, mips %u, sample %u/%u, layout %d, flags 0x%x",
+        name, (unsigned long long)d.Width, d.Height, (int)d.Dimension, (int)d.Format, d.DepthOrArraySize, d.MipLevels,
+        d.SampleDesc.Count, d.SampleDesc.Quality, (int)d.Layout, (unsigned)d.Flags);
+}
 double Now() { static LARGE_INTEGER f = {}; if (!f.QuadPart) QueryPerformanceFrequency(&f); LARGE_INTEGER c; QueryPerformanceCounter(&c); return (double)c.QuadPart / (double)f.QuadPart; }
 void SleepUntil(double t, HANDLE timer)
 {
@@ -318,6 +326,27 @@ HRESULT Present(const Frame& f, UINT syncInterval)
         o.colorBuffersHDR = s.d.hdr; o.depthInverted = c.depthInverted; o.cameraMotionIncluded = c.cameraMotionIncluded; o.reset = reset;
         o.notRenderingGameFrames = false; o.orthoProjection = false; o.motionVectorsInvalidValue = 0; o.motionVectorsDilated = false; o.menuDetectionEnabled = false;
         if (f.renderWidth && f.renderHeight) { o.mvecsSubrectSize.Width = f.renderWidth; o.mvecsSubrectSize.Height = f.renderHeight; o.depthSubrectSize.Width = f.renderWidth; o.depthSubrectSize.Height = f.renderHeight; }
+        static bool saidInputs = false;
+        if (!saidInputs) {
+            saidInputs = true;
+            Log("fg: first evaluation: reset %d, HDR %d, render subrect %ux%u, source states final/depth/motion %u/%u/%u",
+                reset ? 1 : 0, s.d.hdr ? 1 : 0, f.renderWidth, f.renderHeight,
+                (unsigned)f.final.state, (unsigned)f.depth.state, (unsigned)f.motion.state);
+            LogResource("backbuffer", f.final.texture); LogResource("depth", f.depth.texture); LogResource("motion", f.motion.texture);
+            LogResource("HUD-less", f.hudless.texture); LogResource("UI", f.ui.texture);
+            Log("fg: camera metadata: near %.9g far %.9g FOV %.9g aspect %.9g, position %.9g %.9g %.9g, up %.9g %.9g %.9g, right %.9g %.9g %.9g, forward %.9g %.9g %.9g",
+                c.cameraNear, c.cameraFar, c.cameraFov, c.cameraAspect,
+                c.cameraPos[0], c.cameraPos[1], c.cameraPos[2], c.cameraUp[0], c.cameraUp[1], c.cameraUp[2],
+                c.cameraRight[0], c.cameraRight[1], c.cameraRight[2], c.cameraFwd[0], c.cameraFwd[1], c.cameraFwd[2]);
+            Log("fg: motion/depth metadata: jitter %.9g %.9g, mvecScale %.9g %.9g, depthInverted %d, cameraMotionIncluded %d",
+                c.jitter[0], c.jitter[1], c.mvecScale[0], c.mvecScale[1], c.depthInverted ? 1 : 0, c.cameraMotionIncluded ? 1 : 0);
+            const char* names[] = { "viewToClip", "clipToView", "clipToPrevClip", "prevClipToClip" };
+            const float* matrices[] = { c.viewToClip, c.clipToView, c.clipToPrevClip, c.prevClipToClip };
+            for (int m = 0; m < 4; ++m) for (int row = 0; row < 4; ++row) {
+                const float* v = matrices[m] + row * 4;
+                Log("fg: matrix %s row %d: %.9g %.9g %.9g %.9g", names[m], row, v[0], v[1], v[2], v[3]);
+            }
+        }
         int calls = generatedCount ? generatedCount : 1;   // a reset frame is still evaluated once: it becomes the history of the next one
         o.multiFrameCount = (unsigned)calls;
         for (int i = 0; i < calls; ++i) {
